@@ -31,7 +31,7 @@
 
         /* Teclado Virtual */
         #keyboard-container {
-            position: absolute; bottom: 50px; left: 50%;
+            position: absolute; bottom: 120px; left: 50%;
             transform: translateX(-50%); width: 90%; max-width: 1000px;
             display: grid; grid-template-rows: repeat(4, 1fr); gap: 10px;
             z-index: 5;
@@ -52,13 +52,38 @@
         .key.toggle-on { background: rgba(0, 243, 255, 0.4); box-shadow: inset 0 0 10px var(--cyan); }
         .key.key-danger { border-color: var(--red); color: var(--red); }
 
+        /* PANEL DE COMANDOS ESTÁTICO (DOCK) */
+        #command-dock {
+            position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 15px; z-index: 50;
+        }
+
+        .xel-btn {
+            width: 180px; height: 50px;
+            background: rgba(0, 243, 255, 0.05);
+            border: 1px solid var(--cyan);
+            color: var(--cyan);
+            display: flex; align-items: center; justify-content: center;
+            text-transform: uppercase; letter-spacing: 2px; font-weight: 800;
+            font-size: 0.7rem; transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            backdrop-filter: blur(8px);
+            box-shadow: inset 0 0 10px rgba(0, 243, 255, 0.1);
+        }
+
+        .xel-btn.hover-active {
+            background: rgba(0, 243, 255, 0.25);
+            box-shadow: 0 0 25px var(--cyan), inset 0 0 15px var(--cyan);
+            color: #ffffff;
+            transform: translateY(-5px) scale(1.05);
+            border-width: 2px;
+        }
+
         /* Retícula */
         #reticle {
             position: absolute; width: 30px; height: 30px;
             border: 2px solid var(--cyan); border-radius: 50%;
             transform: translate(-50%, -50%); pointer-events: none; z-index: 100;
             box-shadow: 0 0 15px var(--cyan);
-            /* Transición suave para eliminar "vibración" visual */
             transition: width 0.2s, height 0.2s, border-color 0.2s;
         }
         #reticle.fist { border-color: var(--red); background: rgba(255, 60, 0, 0.3); width: 45px; height: 45px; }
@@ -72,12 +97,12 @@
 
 <div id="hud-header">
     <div class="search-bar" id="search-display"><span></span></div>
-    <div style="color: var(--cyan); font-size: 0.8rem; letter-spacing: 2px;">MODO: ENTRADA NEURAL ACTIVA</div>
+    <div style="color: var(--cyan); font-size: 0.8rem; letter-spacing: 2px;">MODO: ENTRADA NEURAL + DOCK ACTIVO</div>
 </div>
 
 <div class="status-box">
-    XELCORE MK-IX.1<br>
-    TECLADO HOLOGRÁFICO ESTABILIZADO<br>
+    XELCORE MK-IX.2<br>
+    LEXICON LINK + COMMAND ARRAY<br>
     STATUS: ÓPTIMO
 </div>
 
@@ -90,10 +115,18 @@
     <div class="key-row" id="row-4"></div>
 </div>
 
+<!-- DOCK DE COMANDOS ESTÁTICO -->
+<div id="command-dock">
+    <div class="xel-btn" data-url="https://lafldsrmdfr39-ax.github.io/void-defender/">Void Defender</div>
+    <div class="xel-btn" data-url="https://lafldsrmdfr39-ax.github.io/celestial-pivot/">Celestial Pivot</div>
+    <div class="xel-btn" data-url="https://lafldsrmdfr39-ax.github.io/neural-keyboard/">Neural Keyboard</div>
+    <div class="xel-btn" data-url="https://lafldsrmdfr39-ax.github.io/nexus/">Nexus Core</div>
+</div>
+
 <video id="input_video"></video>
 
 <script>
-    /** XELCORE MK-IX.1: LÓGICA DE TECLADO NEURAL ESTABILIZADA **/
+    /** XELCORE MK-IX.2: LÓGICA DE TECLADO NEURAL + DOCK DE COMANDOS **/
     
     const layouts = {
         alpha: [
@@ -117,7 +150,7 @@
     const searchDisplay = document.querySelector("#search-display span");
     const reticle = document.getElementById('reticle');
     const videoElement = document.getElementById('input_video');
-    const keyboardContainer = document.getElementById('keyboard-container');
+    const commandBtns = document.querySelectorAll('.xel-btn');
 
     function renderKeyboard() {
         document.querySelectorAll('.key-row').forEach(row => row.innerHTML = "");
@@ -150,9 +183,8 @@
 
     // --- ESTABILIZACIÓN Y SEGUIMIENTO ---
     let handData = { x: 0, y: 0, isFist: false, active: false };
-    // Reducimos el jitter aumentando la inercia (Smoothness)
     let smoothHand = { x: window.innerWidth/2, y: window.innerHeight/2 };
-    const LERP_FACTOR = 0.12; // Menor valor = más suave, mayor valor = más rápido/vibrante
+    const LERP_FACTOR = 0.12; 
 
     const hands = new Hands({locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`});
     hands.setOptions({ maxNumHands: 1, modelComplexity: 1, minDetectionConfidence: 0.8, minTrackingConfidence: 0.8 });
@@ -219,7 +251,6 @@
         requestAnimationFrame(animate);
 
         if (handData.active) {
-            // Aplicar suavizado LERP para eliminar vibración
             smoothHand.x += (handData.x - smoothHand.x) * LERP_FACTOR;
             smoothHand.y += (handData.y - smoothHand.y) * LERP_FACTOR;
 
@@ -227,42 +258,60 @@
             reticle.style.top = `${smoothHand.y}px`;
             reticle.className = handData.isFist ? 'fist' : '';
 
-            let hoveredKey = null;
-            const allKeys = document.querySelectorAll('.key');
-            allKeys.forEach(key => {
-                const rect = key.getBoundingClientRect();
-                if (smoothHand.x > rect.left && smoothHand.x < rect.right &&
+            // --- INTERACCIÓN CON EL DOCK (BOTONES ESTÁTICOS) ---
+            let onDockButton = false;
+            commandBtns.forEach(btn => {
+                const rect = btn.getBoundingClientRect();
+                if (smoothHand.x > rect.left && smoothHand.x < rect.right && 
                     smoothHand.y > rect.top && smoothHand.y < rect.bottom) {
-                    key.classList.add('active-hover');
-                    hoveredKey = key;
+                    
+                    onDockButton = true;
+                    btn.classList.add('hover-active');
+
+                    if (handData.isFist && !lastFistState) {
+                        window.open(btn.dataset.url, '_blank');
+                        lastFistState = true;
+                    }
                 } else {
-                    key.classList.remove('active-hover');
+                    btn.classList.remove('hover-active');
                 }
             });
 
-            // Manejo de pulsación y Long Press
-            if (handData.isFist) {
-                if (!lastFistState) {
-                    // Inicio de pulsación
-                    fistStartTime = Date.now();
-                    if (hoveredKey) {
-                        hoveredKey.classList.add('active-press');
-                        handleInput(hoveredKey.dataset.val);
+            // --- INTERACCIÓN CON EL TECLADO (Solo si no estamos sobre el Dock) ---
+            if (!onDockButton) {
+                let hoveredKey = null;
+                const allKeys = document.querySelectorAll('.key');
+                allKeys.forEach(key => {
+                    const rect = key.getBoundingClientRect();
+                    if (smoothHand.x > rect.left && smoothHand.x < rect.right &&
+                        smoothHand.y > rect.top && smoothHand.y < rect.bottom) {
+                        key.classList.add('active-hover');
+                        hoveredKey = key;
+                    } else {
+                        key.classList.remove('active-hover');
                     }
-                } else {
-                    // Manteniendo puño cerrado
-                    const duration = Date.now() - fistStartTime;
-                    
-                    if (duration > 1500 && hoveredKey && hoveredKey.dataset.val === "BORRAR" && !longPressActive) {
-                        longPressActive = true;
-                        longPressInterval = setInterval(() => {
-                            handleInput("BORRAR");
-                        }, 100); // Velocidad de borrado continuo
+                });
+
+                if (handData.isFist) {
+                    if (!lastFistState) {
+                        fistStartTime = Date.now();
+                        if (hoveredKey) {
+                            hoveredKey.classList.add('active-press');
+                            handleInput(hoveredKey.dataset.val);
+                        }
+                    } else {
+                        const duration = Date.now() - fistStartTime;
+                        if (duration > 1500 && hoveredKey && hoveredKey.dataset.val === "BORRAR" && !longPressActive) {
+                            longPressActive = true;
+                            longPressInterval = setInterval(() => { handleInput("BORRAR"); }, 100);
+                        }
                     }
+                    lastFistState = true;
                 }
-                lastFistState = true;
-            } else {
-                // Puño abierto: Limpiar estados
+            }
+
+            // Puño abierto: Limpiar estados globales
+            if (!handData.isFist) {
                 if (longPressActive) {
                     clearInterval(longPressInterval);
                     longPressActive = false;
